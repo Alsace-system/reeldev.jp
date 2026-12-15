@@ -1,0 +1,221 @@
+# アーキテクチャ
+
+- バージョン: v0.2.0
+- 最終更新: 2026-12-15
+- 状態: 提案（ADR-0001 / 0002 / 0003 参照。Q-01 Kubernetes、Q-04 OIDC 確定済み）
+- 関連: [requirements.md](requirements.md) / [api.md](api.md) /
+  [data-model.md](data-model.md) / [flows.md](flows.md)
+
+## 1. 技術スタック（提案）
+
+「シンプルな見た目 + 管理画面 + 外部連携」を 1 リポジトリで無理なく
+回すため、フルスタックのモノリス構成を第一候補とする。
+
+| 層 | 採用案 | 理由 |
+| --- | --- | --- |
+| フレームワーク | Next.js（App Router）+ TypeScript strict | 公開ページの SSR/ISR、管理画面、API（Route Handlers）を 1 アプリで完結。SEO と表示速度に強い |
+| UI | Tailwind CSS + 最小限の自作コンポーネント | シンプルなデザインを素早く一貫させる。重い UI ライブラリは入れない |
+| DB | PostgreSQL（クラスタ内 StatefulSet + PVC、または外部マネージド DB） | 本番・開発で同一エンジン。接続先は `DATABASE_URL`（Secret）で差し替え可能。将来の拡張（履歴・稼働率集計）にも耐える |
+| ORM | Prisma | スキーマが data-model.md と対応付けやすく、マイグレーション管理が明確 |
+| 認証 | Auth.js + 汎用 OIDC プロバイダ（Authorization Code + PKCE、Discovery、許可リスト方式） | パスワードを自前保管しない。IdP を差し替え可能（Q-04 確定、ADR-0003） |
+| 画像保存 | S3 互換オブジェクトストレージ（本番の第一候補）/ PVC（PersistentVolumeClaim、代替）/ ローカルボリューム（開発） | Pod の再作成で消えない保存先を必須とする。保存先は抽象化して差し替え可能（Q-01 確定） |
+| 画像処理 | sharp（リサイズ / WebP 変換） | アイコン・カバー画像の派生生成 |
+| Markdown | remark / rehype 系 + サニタイズ（rehype-sanitize） | お知らせ・自己紹介本文。生 HTML は原則無効 |
+| バリデーション | zod | API 入力・フォーム・環境変数を同じスキーマで検証し、型と整合させる |
+| 定期実行 | Kubernetes CronJob から内部 API を叩く（開発時は手動 / 外部 cron でも可） | Qiita 同期（1 時間ごと）、ヘルスチェック（5 分ごと）。アプリ内タイマーに依存しない |
+| テスト | Vitest（単体）+ Playwright（主要フロー E2E） | 公開・投稿・ログインの壊れを防ぐ |
+| CI | GitHub Actions（lint / 型 / テスト / ビルド / Docker イメージ build・push） | `dev` への push・PR で実行。イメージは GHCR 等へ commit SHA タグで push |
+
+バージョンは実装開始時点の安定版を `package.json` と lockfile で固定し、
+むやみに上げない。上げるときは CHANGELOG に理由を残す。
+
+### 代替案と不採用理由（要約、詳細は ADR-0001）
+
+- **Astro + 別 API サーバー**: 公開ページは軽いが、管理画面と API が
+  別構成になり、個人運用では保守対象が増える。
+- **WordPress 等 CMS**: 投稿は楽だが、Qiita 同期・ステータス監視の
+  カスタム要件と、コードとしての整合性管理（本ドキュメント方針）に合わない。
+- **静的サイト + Git 管理（headless）**: お知らせ投稿のたびに
+  コミット / ビルドが要り、「管理画面から更新」要件と合わない。
+- **フロント / バック分離（React + Hono 等）**: 拡張性は高いが、
+  この規模では過剰。API 契約（api.md）を分けてあるので将来分離は可能。
+
+## 2. システム構成
+
+```mermaid
+flowchart LR
+  Visitor[訪問者] -->|HTTPS| App[Next.js アプリ<br/>公開ページ / 管理画面 / API]
+  Admin[管理者] -->|HTTPS| App
+  App -->|OIDC: Authorization Code + PKCE| IdP[OIDC IdP<br/>未指定・汎用設計]
+  App --> DB[(PostgreSQL)]
+  App --> Storage[(画像ストレージ<br/>S3互換 or ボリューム)]
+  Scheduler[Kubernetes CronJob] -->|内部API + シークレット| App
+  App -->|記事取得| Qiita[Qiita API v2]
+  App -->|ヘルスチェック| Services[監視対象サービス群]
+```
+
+- アプリは 1 プロセス（コンテナ）で公開・管理・API・定期処理の
+  入口を担う。スケールが必要になったら、まず公開ページの
+  キャッシュ強化、次にワーカー分離を検討する。
+- 定期実行は「Kubernetes CronJob が内部 API を叩く」方式を基本とし、
+  アプリ内タイマーに依存しない（再起動・複数インスタンスで二重実行しない）。
+  内部 API は共有シークレットで保護し、公開 API とは分ける（api.md 参照）。
+
+## 3. ディレクトリ構成（実装時の案）
+
+```
+.
+├── docs/                  # 本ドキュメント一式
+├── Dockerfile             # マルチステージ、non-root 実行
+├── deploy/
+│   └── helm/reeldev/      # Helm チャート（Deployment/Service/Ingress/
+│                          #  ConfigMap/CronJob/probe 等。Secret の実値は含めない）
+├── prisma/
+│   ├── schema.prisma      # data-model.md と対応。変更時は両方更新
+│   └── migrations/
+├── public/                # 静的ファイル（favicon 等）
+├── src/
+│   ├── app/
+│   │   ├── (public)/      # /, /news, /articles, /status, /about
+│   │   ├── admin/         # 管理画面
+│   │   └── api/v1/        # API（api.md が契約）
+│   ├── features/          # 機能単位のモジュール（下記）
+│   │   ├── news/
+│   │   ├── articles/      # Qiita 同期（将来 Zenn 等を追加）
+│   │   ├── status/
+│   │   ├── profile/
+│   │   └── media/
+│   ├── lib/               # DB、認証、ストレージ、共通ユーティリティ
+│   └── components/        # 共通 UI
+└── tests/
+```
+
+### 拡張性のための境界ルール
+
+1. **機能モジュール単位**: 各 `features/<name>/` に、その機能の
+   ドメインロジック（取得・更新・検証）を閉じ込める。
+   ページと API ルートは薄く保ち、ロジックを直接書かない。
+2. **外部連携はプロバイダ抽象化**:
+   記事連携は `ArticleProvider` インターフェース
+   （`fetchItems(): Promise<ExternalArticle[]>`）の背後に置く。
+   Qiita はその実装 1 つ目で、Zenn / note 追加時は実装を足すだけにする。
+   同様にステータスのチェック方式（HTTP / 手動のみ / 将来 TCP 等）も
+   チェッカーとして差し替え可能にする。
+3. **SNS はデータ駆動**: サービス種別は DB の値 + アイコン対応表
+   （コード側レジストリ）で扱い、未知の種別は汎用アイコンに
+   フォールバックする。SNS 追加でコード変更を必須にしない（FR-PROFILE-05）。
+4. **API はバージョン付き**（`/api/v1`）。破壊的変更は v2 を切り、
+   v1 は一定期間併存させる。公開ページは原則サーバー内取得を使い、
+   公開 API は外部利用・将来の分離に備えた契約として維持する。
+5. **設定は DB + 環境変数の二層**:
+   本人が変えるもの（サイト名、Qiita ID 等）は DB のサイト設定、
+   秘密情報・インフラ依存（DB 接続、OAuth シークレット等）は環境変数。
+   混ぜない。
+
+## 4. 環境変数（名前のみ。値はリポジトリに入れない）
+
+| 変数 | 用途 |
+| --- | --- |
+| `DATABASE_URL` | PostgreSQL 接続 |
+| `AUTH_SECRET` | セッション署名 |
+| `OIDC_ISSUER` | OIDC issuer URL（Discovery の起点。例: `https://idp.example.com/realms/...`） |
+| `OIDC_CLIENT_ID` / `OIDC_CLIENT_SECRET` | OIDC クライアント資格情報（Secret 管理） |
+| `ADMIN_OIDC_SUBJECTS` | 管理を許可する `sub`（カンマ区切り。issuer と組み合わせて照合） |
+| `ADMIN_OIDC_EMAILS` | 管理を許可する検証済みメールアドレス（任意、カンマ区切り） |
+| `QIITA_ACCESS_TOKEN` | Qiita API トークン（任意。無ければ未認証 60 回/時） |
+| `STORAGE_*` | 画像ストレージ接続（エンドポイント、バケット、キー等） |
+| `CRON_SECRET` | 定期実行用内部 API の共有シークレット |
+| `SITE_URL` | canonical / OGP 用の公開 URL |
+
+`.env.example` に名前と説明だけを置き、実値は各環境で設定する。
+Kubernetes では非秘密の設定を ConfigMap、秘密情報（`DATABASE_URL`、
+`AUTH_SECRET`、`OIDC_CLIENT_SECRET`、`QIITA_ACCESS_TOKEN`、
+`CRON_SECRET`、ストレージキー等）を Secret で注入する。
+Secret の実値はリポジトリに入れず、External Secrets / Sealed Secrets
+等の仕組みを使う場合も、平文が Git に残らない方式に限る。
+Qiita ユーザー ID の初期値は `riel-hosiduki`（Q-03 確定）で、
+環境変数ではなく DB のサイト設定（seed）で持つ。
+
+## 5. デプロイ（Q-01 確定: Kubernetes）
+
+ホスティングは **Kubernetes** とする（ADR-0002）。アプリは Docker
+コンテナ化し、Helm チャート（`deploy/helm/reeldev/`）をデプロイの正とする。
+生マニフェストで運用する場合は Helm テンプレートとの二重管理を避け、
+どちらか一方に統一する（基盤構築時に確定し本書へ追記）。
+
+### 5.1 コンテナイメージ
+
+- `Dockerfile` はマルチステージ（依存取得 / ビルド / 実行）で、
+  実行イメージは最小構成・**non-root ユーザー**で起動する。
+- イメージタグは commit SHA（不変タグ）を正とし、`latest` のみに
+  依存しない。CI（GitHub Actions）で build し、GHCR 等の
+  コンテナレジストリへ push する。レジストリが private の場合は
+  `imagePullSecret` を使う。
+- アプリは設定を環境変数からのみ読み、イメージ内に環境固有値や
+  秘密情報を焼き込まない（同一イメージを全環境で使う）。
+
+### 5.2 Kubernetes リソース構成（案）
+
+| リソース | 用途・要点 |
+| --- | --- |
+| Deployment | アプリ Pod。`replicas` は当面 1〜2。`resources.requests/limits` を設定。rolling update で無停止更新 |
+| Service | ClusterIP。Ingress から参照 |
+| Ingress | `reeldev.jp` の HTTPS 終端。TLS 証明書は cert-manager 等で自動更新（方式はクラスタ事情に合わせ基盤構築時に確定） |
+| ConfigMap | 非秘密の設定（`SITE_URL`、OIDC issuer / client ID 等） |
+| Secret | 秘密情報（DB 接続、OIDC client secret、Qiita トークン、cron シークレット等）。実値は Git に入れない |
+| CronJob | Qiita 同期（1 時間ごと）、ヘルスチェック（5 分ごと）、バックアップ。内部 API を `CRON_SECRET` 付きで叩くか、専用ジョブとして実行する |
+| Job（migration） | デプロイ時の DB マイグレーション。アプリ起動と競合しないよう、Helm hook / init ではなく明示的な Job として順序を制御する |
+| PVC / 外部ストレージ | 画像保存。S3 互換オブジェクトストレージを第一候補とし、PVC を使う場合は ReadWriteMany 可否とバックアップ方式を確認する |
+| PostgreSQL | クラスタ内 StatefulSet + PVC、または外部マネージド DB。どちらでも `DATABASE_URL` で接続し、アプリ側は区別しない |
+
+- Namespace は本番用に分離し、ServiceAccount は最小権限にする
+  （アプリ Pod に Kubernetes API 権限は原則不要）。
+- 必要に応じて NetworkPolicy で Pod 間・外部への通信を制限する
+  （Qiita API、監視対象、IdP、DB、ストレージへの egress のみ許可）。
+- PodDisruptionBudget / HPA は規模が要るときに追加する（当面任意）。
+
+### 5.3 ヘルスチェック（probe）
+
+- `GET /api/health/live`（liveness）: プロセスが生きているかだけを返す。
+  DB 等の依存先障害で再起動ループにならないよう、依存先チェックは含めない。
+- `GET /api/health/ready`（readiness）: DB 接続など、リクエストを
+  受けられる状態かを返す。失敗時は Service の振り分け先から外れる。
+- どちらも認証不要だが、内部情報（バージョン詳細・接続先等）は返さない。
+- probe の間隔・閾値は Helm values で調整可能にする。
+
+### 5.4 永続化・バックアップ
+
+- DB: CronJob で定期 `pg_dump`（またはマネージド DB の自動バックアップ）
+  し、**クラスタ外**のオブジェクトストレージへ保存する。保持期間と
+  世代数を決め、リストア手順を運用ドキュメントに残して定期検証する。
+- 画像: オブジェクトストレージのバージョニング / レプリケーション、
+  または PVC のスナップショット + 外部コピーで保全する。
+- Kubernetes マニフェスト / Helm values（秘密情報を除く）は Git 管理し、
+  クラスタ再構築時に再現できる状態を保つ。
+
+### 5.5 CI / CD フロー
+
+1. `dev` ブランチで開発し、CI（lint / 型 / テスト / ビルド）を通す。
+2. CI で Docker イメージを build し、commit SHA タグでレジストリへ push する。
+3. デプロイは Helm upgrade（イメージタグ差し替え）で行う。
+   GitOps（Argo CD / Flux 等）を導入するかは基盤構築時に決める。
+4. DB マイグレーション Job を実行してから（または後方互換を保って）
+   新 Pod へ切り替える。カラム削除等の破壊的変更は 2 段階で行う。
+5. デプロイ後にトップ・お知らせ・ステータス・管理ログイン（OIDC）を
+   確認する。問題があれば直前のイメージタグへ rollback する
+   （DB は前方互換を前提とする）。
+
+ブランチ戦略の詳細（公開用ブランチ / タグの扱い）は実装開始時に
+決め、ここに追記する。
+
+## 6. 整合性チェックリスト（変更時）
+
+- [ ] 要件を変えたら requirements.md の要件 ID と受入条件を更新したか
+- [ ] テーブル / カラムを変えたら data-model.md と Prisma スキーマ、
+      マイグレーションを揃えたか
+- [ ] エンドポイント / 入出力を変えたら api.md を更新したか
+      （破壊的変更ならバージョン方針を確認）
+- [ ] 処理の流れが変わったら flows.md を更新したか
+- [ ] CHANGELOG.md に履歴を残したか。大きな判断は ADR を書いたか
+- [ ] 環境変数 / Secret / ConfigMap を変えたら本書 4 節と Helm values、
+      `.env.example` を揃えたか（秘密情報の実値を Git に入れていないか）
