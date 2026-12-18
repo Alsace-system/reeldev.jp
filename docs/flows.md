@@ -1,8 +1,8 @@
 # 主要フロー
 
-- バージョン: v0.3.0
-- 最終更新: 2026-12-15
-- 状態: ドラフト
+- バージョン: v0.4.0
+- 最終更新: 2026-12-18
+- 状態: 実装済み（予約公開は時刻到来で自動的に公開扱い、手動ステータス優先、自動判定は連続失敗3回で大規模障害）
 - 関連: [requirements.md](requirements.md) / [api.md](api.md) /
   [data-model.md](data-model.md) / [architecture.md](architecture.md)
 

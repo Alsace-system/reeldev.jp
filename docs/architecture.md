@@ -1,8 +1,8 @@
 # アーキテクチャ
 
-- バージョン: v0.3.0
-- 最終更新: 2026-12-15
-- 状態: 提案（ADR-0001〜0005 参照。Q-01 Kubernetes、Q-04 OIDC（第一 IdP は Discord）、CI は GitHub Actions、イメージは GHCR で確定済み）
+- バージョン: v0.4.0
+- 最終更新: 2026-12-18
+- 状態: 実装済み（ADR-0001〜0006。永続化はファイルストア、ADR-0006）
 - 関連: [requirements.md](requirements.md) / [api.md](api.md) /
   [data-model.md](data-model.md) / [flows.md](flows.md)
 
@@ -14,16 +14,16 @@
 | 層 | 採用案 | 理由 |
 | --- | --- | --- |
 | フレームワーク | Next.js（App Router）+ TypeScript strict | 公開ページの SSR/ISR、管理画面、API（Route Handlers）を 1 アプリで完結。SEO と表示速度に強い |
-| UI | Tailwind CSS + 最小限の自作コンポーネント | シンプルなデザインを素早く一貫させる。重い UI ライブラリは入れない |
-| DB | PostgreSQL（クラスタ内 StatefulSet + PVC、または外部マネージド DB） | 本番・開発で同一エンジン。接続先は `DATABASE_URL`（Secret）で差し替え可能。将来の拡張（履歴・稼働率集計）にも耐える |
-| ORM | Prisma | スキーマが data-model.md と対応付けやすく、マイグレーション管理が明確 |
-| 認証 | Auth.js + Discord（第一 IdP）+ 汎用 OIDC プロバイダ（Authorization Code + PKCE、Discovery、許可リスト方式） | パスワードを自前保管しない。Discord に限定せず IdP を併設・差し替え可能（Q-04 確定、ADR-0003 / 0005） |
-| 画像保存 | S3 互換オブジェクトストレージ（本番の第一候補）/ PVC（PersistentVolumeClaim、代替）/ ローカルボリューム（開発） | Pod の再作成で消えない保存先を必須とする。保存先は抽象化して差し替え可能（Q-01 確定） |
-| 画像処理 | sharp（リサイズ / WebP 変換） | アイコン・カバー画像の派生生成 |
-| Markdown | remark / rehype 系 + サニタイズ（rehype-sanitize） | お知らせ・自己紹介本文。生 HTML は原則無効 |
-| バリデーション | zod | API 入力・フォーム・環境変数を同じスキーマで検証し、型と整合させる |
+| UI | 素の CSS（`globals.css`）+ 最小限の自作コンポーネント | シンプルなデザインを素早く一貫させる。重い UI ライブラリは入れない（ADR-0006） |
+| DB | ファイルストア（`DATA_DIR/store.json` + 画像、PVC） | 個人サイト規模では DB 運用が過剰。単一レプリカ前提、将来 PostgreSQL へ移行可能な境界（ADR-0006） |
+| ORM | なし（`src/lib/store.ts` が永続化境界） | 型（`types.ts`）が data-model.md と1対1対応。PostgreSQL 移行時に Prisma を導入する想定 |
+| 認証 | 自前 OIDC 実装（`jose` で JWKS 検証）+ Discord（第一 IdP）+ 汎用 OIDC（Authorization Code + PKCE、Discovery、許可リスト方式） | パスワードを自前保管しない。Discord に限定せず IdP を併設・差し替え可能（Q-04、ADR-0003 / 0005 / 0006） |
+| 画像保存 | PVC 上の `DATA_DIR/uploads/`（開発はローカル） | Pod の再作成で消えない保存先を必須とする。S3 互換への移行は将来（ADR-0006） |
+| 画像処理 | 未実装（CSS の object-fit 等で吸収） | 派生生成（sharp 等）は将来候補（FR-MEDIA-03 は Should） |
+| Markdown | 安全なサブセットの自前描画 | お知らせ・自己紹介本文。生 HTML は常にエスケープ、リンクは https/mailto/相対のみ |
+| バリデーション | API / アクション内の明示チェック | 入力検証を各境界で実施（ADR-0006） |
 | 定期実行 | Kubernetes CronJob から内部 API を叩く（開発時は手動 / 外部 cron でも可） | Qiita 同期（1 時間ごと）、ヘルスチェック（5 分ごと）。アプリ内タイマーに依存しない |
-| テスト | Vitest（単体）+ Playwright（主要フロー E2E） | 公開・投稿・ログインの壊れを防ぐ |
+| テスト | Vitest（Markdown・公開条件・API・メディア検証） | 公開・投稿・権限の壊れを防ぐ。E2E（Playwright）は将来候補 |
 | CI / ビルド | **GitHub Actions**（lint / 型 / テスト / ビルド / Docker イメージ build・push） | PR と `dev` への push で実行。イメージは **GHCR**（`ghcr.io/alsace-system/reeldev.jp`）へ commit SHA タグで push（PR では push しない。ADR-0004） |
 
 バージョンは実装開始時点の安定版を `package.json` と lockfile で固定し、
@@ -117,7 +117,7 @@ flowchart LR
 
 | 変数 | 用途 |
 | --- | --- |
-| `DATABASE_URL` | PostgreSQL 接続 |
+| `DATA_DIR` | データ保存先（`store.json` + `uploads/`。既定 `./data`、本番 `/data`） |
 | `AUTH_SECRET` | セッション署名 |
 | `DISCORD_CLIENT_ID` / `DISCORD_CLIENT_SECRET` | Discord アプリの資格情報（第一 IdP。issuer は `https://discord.com` 固定、secret は Secret 管理） |
 | `OIDC_ISSUER` | 追加する汎用 OIDC の issuer URL（任意。Discovery の起点。例: `https://idp.example.com/realms/...`） |
@@ -218,7 +218,7 @@ Qiita ユーザー ID の初期値は `riel-hosiduki`（Q-03 確定）で、
   （registry `ghcr.io`、username `github.actor`、password
   `secrets.GITHUB_TOKEN`）、build / push は
   `docker/build-push-action`、タグ生成は `docker/metadata-action`
-  を第一候補とし、Action はコミット SHA でピン留めする。
+  を第一候補とし、Action はメジャーバージョンで指定し、Dependabot で週次更新する（SHA ピン留めは将来検討）。
 - タグ: `sha-<full commit SHA>`（デプロイ・rollback の正）、
   ブランチ名（`dev`）、タグ push 時はバージョンタグ。
   レイヤーキャッシュは Actions キャッシュ（`type=gha`）を使う。

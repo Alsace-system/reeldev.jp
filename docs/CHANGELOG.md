@@ -10,6 +10,24 @@
 - 種別: 追加 / 変更 / 削除 / 決定（ADR）/ 修正（誤字等）
 - 理由や関連する未決事項 ID（Q-xx）、要件 ID（FR-xxx）を添える。
 
+## v0.4.0 — 2026-12-18
+
+- 追加: サイト実装（フェーズ1〜4相当）。
+  - Next.js（App Router）+ TypeScript で公開ページ（トップ / お知らせ /
+    Qiita 記事 / サービスステータス / 自己紹介）、管理画面（CRUD・
+    プレビュー・編集履歴・メディア・監査ログ）、`/api/v1`（公開 / 管理 /
+    内部 cron）、SEO（OGP / sitemap / robots）を実装。
+  - 認証は自前 OIDC（Discord 第一 IdP + 汎用 OIDC、PKCE、許可リスト、
+    Discord OAuth2 フォールバック）。定期処理は CronJob から内部 API。
+  - Dockerfile（non-root、standalone）、GitHub Actions（ci / image、
+    GHCR へ `sha-<SHA>` タグ push）、Helm チャート
+    （Deployment / Service / Ingress / ConfigMap / PVC / CronJob / probe）。
+  - 永続化はファイルストア（PVC、単一レプリカ）とし、PostgreSQL /
+    Prisma / Tailwind / Auth.js / sharp / zod からの変更を ADR-0006 に記録。
+    architecture / api / data-model / flows / requirements を実装に合わせて更新。
+- 残課題: 本番デプロイ（Discord アプリ登録・Secret・Ingress/TLS・Q-11）、
+  初期データ（Q-02 サービス、Q-06 自己紹介・SNS・素材）、画像派生生成。
+
 ## v0.3.0 — 2026-12-15
 
 - 決定: 追加指示「イメージは GHCR、ビルドは Actions、OIDC に Discord を

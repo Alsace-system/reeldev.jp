@@ -1,8 +1,8 @@
 # API 構造
 
-- バージョン: v0.3.0
-- 最終更新: 2026-12-15
-- 状態: ドラフト（実装時は本書を契約とし、変更は CHANGELOG に残す）
+- バージョン: v0.4.0
+- 最終更新: 2026-12-18
+- 状態: 実装済み（`src/lib/api.ts`。変更は CHANGELOG に残す）
 - 関連: [requirements.md](requirements.md) / [data-model.md](data-model.md) /
   [flows.md](flows.md) / [architecture.md](architecture.md)
 
@@ -13,7 +13,7 @@
 - 公開ページは原則サーバー内でデータ取得し、公開 API は
   外部利用・将来のフロント分離・ステータス参照に備えた契約として提供する。
   どちらも同じドメインロジック（`features/*`）を通し、結果を一致させる。
-- 入力は zod スキーマで検証し、型・検証・ドキュメントのズレを防ぐ。
+- 入力は API 境界で明示的に検証する（ADR-0006）。
 - 日時は ISO 8601（UTC、`2026-12-15T12:00:00Z`）で返す。表示変換はクライアント側。
 - ID は内部 UUID を返してよいが、公開 URL の識別子は slug を使う。
 
@@ -80,9 +80,9 @@
   （issuer `https://discord.com`、コールバックは
   `/api/auth/callback/discord`）とし、汎用 OIDC プロバイダも
   設定追加で併設できる（コールバック `/api/auth/callback/oidc`）。
-  認証エンドポイントは Auth.js の
-  `/api/auth/*`（サインイン開始、コールバック、サインアウト、
-  セッション取得）を用い、本書の `/api/v1` 契約には含めない。
+  認証エンドポイントは自前実装の
+  `/api/auth/*`（`login/[provider]`、`callback/[provider]`、`logout`）を用い、
+  本書の `/api/v1` 契約には含めない。
   IdP から受け取る ID トークンは署名・`iss`・`aud`・`exp`・`nonce`
   を検証し、許可リスト（`iss|sub`、または検証済みメール）に
   無いユーザーは 403 とする。アクセストークン / ID トークンを

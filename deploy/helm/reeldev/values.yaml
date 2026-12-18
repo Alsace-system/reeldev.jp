@@ -1,0 +1,56 @@
+replicaCount: 1 # file store (ADR-0006): keep at 1 until PostgreSQL migration
+
+image:
+  repository: ghcr.io/alsace-system/reeldev.jp
+  tag: dev # deploy/rollback: use sha-<full commit SHA>
+  pullPolicy: IfNotPresent
+  pullSecrets: [] # e.g. [{name: ghcr-pull}] while the GHCR package is private (Q-11)
+
+siteUrl: https://reeldev.jp
+host: reeldev.jp
+
+# Non-secret configuration (ConfigMap)
+config:
+  discordClientId: ""
+  oidcIssuer: ""
+  oidcClientId: ""
+  oidcProviderName: ""
+  adminOidcSubjects: "" # iss|sub comma-separated, e.g. https://discord.com|123456789
+  adminOidcEmails: ""
+
+# Name of an existing Secret holding: AUTH_SECRET, DISCORD_CLIENT_SECRET,
+# OIDC_CLIENT_SECRET, QIITA_ACCESS_TOKEN, CRON_SECRET.
+# Create it outside Git (kubectl / External Secrets / Sealed Secrets).
+existingSecret: reeldev-secrets
+
+persistence:
+  enabled: true
+  size: 2Gi
+  storageClassName: ""
+
+ingress:
+  enabled: true
+  className: ""
+  annotations: {}
+  tls:
+    enabled: true
+    secretName: reeldev-tls
+    # cert-manager example:
+    # annotations:
+    #   cert-manager.io/cluster-issuer: letsencrypt
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 256Mi
+  limits:
+    cpu: 500m
+    memory: 512Mi
+
+cron:
+  qiitaSync:
+    enabled: true
+    schedule: "7 * * * *"
+  healthChecks:
+    enabled: true
+    schedule: "*/5 * * * *"

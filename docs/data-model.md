@@ -1,16 +1,16 @@
 # データモデル
 
-- バージョン: v0.3.0
-- 最終更新: 2026-12-15
-- 状態: ドラフト（実装時は Prisma スキーマと本書を常に一致させる）
+- バージョン: v0.4.0
+- 最終更新: 2026-12-18
+- 状態: 実装済み（`src/lib/types.ts` と本書を常に一致させる。永続化はファイルストア、ADR-0006）
 - 関連: [requirements.md](requirements.md) / [api.md](api.md) /
   [flows.md](flows.md)
 
 ## 1. 共通ルール
 
-- 主キーは `id`（UUID または cuid）。外部公開 URL には slug 等の
+- 主キーは `id`（UUID）。外部公開 URL には slug 等の
   人間可読な識別子を使い、内部 ID を URL に出さない。
-- 日時は `timestamptz` で UTC 保存し、表示時に Asia/Tokyo へ変換する。
+- 日時は ISO 8601 文字列で UTC 保存し、表示時に Asia/Tokyo へ変換する。
 - すべての主要テーブルに `created_at` / `updated_at` を持つ。
 - 削除は原則 **論理削除**（`deleted_at`）。物理削除はゴミ箱からの
   完全削除と、期限切れキャッシュの掃除のみ。
@@ -57,7 +57,7 @@ erDiagram
 許可リストは環境変数（`ADMIN_OIDC_SUBJECTS` は `iss|sub` の
 カンマ区切り、`ADMIN_OIDC_EMAILS` は補助）を
 正とし、許可されたユーザーの初回ログイン時に本テーブルへ upsert する。
-セッションは Auth.js の方式に従う。
+セッションは署名付き Cookie（HS256、7日）で保持する。
 
 ### 3.2 `news_posts`（お知らせ）
 

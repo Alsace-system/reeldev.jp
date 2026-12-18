@@ -1,10 +1,9 @@
 # reeldev.jp 要件定義
 
-- バージョン: v0.3.0
-- 最終更新: 2026-12-15
-- 状態: ドラフト（Q-01 Kubernetes / Q-03 Qiita ID / Q-04 OIDC は確定済み。
-  CI・ビルドは GitHub Actions、イメージは GHCR、OIDC 第一 IdP は Discord。
-  残りの「未決事項 Q-xx」は仮決定で実装開始可能）
+- バージョン: v0.4.0
+- 最終更新: 2026-12-18
+- 状態: 実装済み（v0.4.0、2026-12-18）。MVP スコープ（1.2）を実装し、
+  本番デプロイ・初期データ投入（Q-02/Q-06）・GHCR 可視性（Q-11）が残課題
 - 関連: [architecture.md](architecture.md) / [api.md](api.md) /
   [data-model.md](data-model.md) / [flows.md](flows.md) /
   [CHANGELOG.md](CHANGELOG.md)

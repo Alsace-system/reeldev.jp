@@ -1,0 +1,6 @@
+apiVersion: v2
+name: reeldev
+description: reeldev.jp official site
+type: application
+version: 0.4.0
+appVersion: "0.4.0"

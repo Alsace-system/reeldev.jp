@@ -1,8 +1,8 @@
 # ドキュメント索引
 
-- バージョン: v0.3.0
-- 最終更新: 2026-12-15
-- 状態: 要件定義ドラフト（Q-01 / Q-03 / Q-04 確定済み。CI は GitHub Actions、イメージは GHCR、OIDC 第一 IdP は Discord。その他の未決事項あり）
+- バージョン: v0.4.0
+- 最終更新: 2026-12-18
+- 状態: 実装済み v0.4.0（公開ページ・管理画面・API・OIDC・Docker/Actions/Helm）。本番デプロイと Q-02/Q-06/Q-11 等の素材・設定が残課題
 
 ## 一覧と役割
 
@@ -19,6 +19,7 @@
 | [decisions/0003-oidc-authentication.md](decisions/0003-oidc-authentication.md) | ログイン方式を OIDC とする決定（Q-04） | 実装者・運用者 |
 | [decisions/0004-github-actions-ghcr.md](decisions/0004-github-actions-ghcr.md) | ビルドは GitHub Actions、イメージは GHCR とする決定 | 実装者・運用者 |
 | [decisions/0005-discord-oidc-first-provider.md](decisions/0005-discord-oidc-first-provider.md) | OIDC の第一 IdP を Discord とし、汎用 OIDC を併設可能にする決定（Q-04 補足） | 実装者・運用者 |
+| [decisions/0006-file-store-for-mvp.md](decisions/0006-file-store-for-mvp.md) | MVP の永続化はファイルストア（PVC）、PostgreSQL は将来移行とする決定 | 実装者・運用者 |
 
 ## 整合性を保つためのルール
 
