@@ -1,6 +1,6 @@
 # 主要フロー
 
-- バージョン: v0.2.0
+- バージョン: v0.3.0
 - 最終更新: 2026-12-15
 - 状態: ドラフト
 - 関連: [requirements.md](requirements.md) / [api.md](api.md) /
@@ -118,14 +118,16 @@ flowchart TD
 
 ## 6. 管理者ログイン
 
-ログイン方式は OIDC（Q-04 確定、ADR-0003）。IdP の具体名は未指定の
-ため、Discovery 対応の汎用 OIDC として実装する。
+ログイン方式は OIDC（Q-04 確定、ADR-0003 / 0005）。第一 IdP は
+Discord（issuer `https://discord.com`）とし、Discovery 対応の
+汎用 OIDC プロバイダも設定追加で併設できるようにする。
+ログイン画面では有効化されたプロバイダを選べる。
 
 ```mermaid
 sequenceDiagram
   participant Admin as 管理者
   participant App as アプリ
-  participant IdP as OIDC IdP
+  participant IdP as Discord / 汎用OIDC IdP
   Admin->>App: GET /admin
   App-->>Admin: 未ログインのためログイン画面へ
   Admin->>App: ログイン開始
@@ -144,8 +146,19 @@ sequenceDiagram
   end
 ```
 
-- ログアウトでアプリのセッションを破棄する。IdP 側のセッションも
-  終了させるか（RP-Initiated Logout）は IdP 確定時に決める。
+- ログアウトでアプリのセッションを破棄する。Discord 側のセッションは
+  終了させない（RP-Initiated Logout は前提にしない）。汎用 OIDC を
+  併設した場合も当面はアプリセッション破棄のみとする。
+- 基盤構築時に Discord の Discovery
+  （`https://discord.com/.well-known/openid-configuration`。issuer /
+  userinfo / JWKS / RS256 / PKCE S256 を広告していることを
+  2026-12-15 に確認）で実際に ID トークンが得られるスコープと
+  クレーム（`sub` / `email` / `email_verified`）を検証する。
+  もしアプリ種別等の制約で ID トークンが得られない場合は、
+  Discord OAuth2（`identify` / `email` スコープ + `/users/@me`）で
+  ユーザー ID を取得し、`iss=https://discord.com` / `sub=ユーザーID`
+  に正規化して同じ許可リスト・`users` テーブルで扱う
+  （フォールバック。汎用 OIDC 側の設計は変えない）。
 - セッション有効期限は目安 7 日（更新付き）。実装時に確定する。
   ID トークン / アクセストークンはブラウザへ渡さない。
 - IdP 障害時は管理画面へ入れないが、公開ページには影響させない。
@@ -170,23 +183,25 @@ sequenceDiagram
 | 画像ストレージ障害 | 画像は代替表示（alt / プレースホルダ）でページ自体は表示継続 |
 | 不正な入力・アップロード | 項目別エラーを返し、保存しない。監査ログに残すのは成功操作を基本とする |
 | 定期実行の二重起動 | upsert と状態変化時のみ記録により、結果が壊れない（冪等）。CronJob の `concurrencyPolicy` でも抑止する |
-| OIDC IdP 障害 | 管理画面へログインできない。公開ページは表示継続。既存セッションは有効期限まで維持する |
+| OIDC IdP（Discord 等）障害 | そのプロバイダでは管理画面へログインできない（併設プロバイダがあればそちらで可）。公開ページは表示継続。既存セッションは有効期限まで維持する |
 | Pod 再起動 / ノード障害 | Kubernetes が Pod を再作成し、readiness probe 通過後に振り分け再開。画像・DB は永続化先（オブジェクトストレージ / PVC / 外部 DB）にあり消えない |
 
 ## 9. デプロイ・更新フロー（Q-01 確定: Kubernetes）
 
 詳細は architecture.md 5 節（Helm、probe、Secret / ConfigMap、
-永続化・バックアップ、CI でのイメージ build / push）が正。
+永続化・バックアップ、GitHub Actions でのイメージ build / GHCR push）が正。
 
-1. `dev` ブランチで開発し、CI（lint / 型 / テスト / ビルド）を通す。
+1. `dev` ブランチで開発し、GitHub Actions の check（lint / 型 / テスト / ビルド）を通す。
 2. ドキュメント変更を伴う場合は docs 一式と CHANGELOG を同じ変更に含める。
-3. CI で Docker イメージを build し、commit SHA タグでレジストリへ push する。
+3. GitHub Actions が Docker イメージを build し、GHCR
+   （`ghcr.io/alsace-system/reeldev.jp`）へ `sha-<commit SHA>` タグで
+   push する（PR では push しない）。
 4. Helm upgrade でイメージタグを差し替えてデプロイする
    （GitOps 導入の有無は基盤構築時に確定）。
    DB マイグレーションは Job として実行し、後方互換を保つ
    （カラム削除は 2 段階で行う）。
 5. readiness probe が通ってからトラフィックが新 Pod へ移ることを確認し、
-   デプロイ後にトップ・お知らせ・ステータス・管理ログイン（OIDC）を確認する。
+   デプロイ後にトップ・お知らせ・ステータス・管理ログイン（Discord）を確認する。
 6. 問題があれば直前のイメージタグへ rollback する（DB は前方互換を前提）。
 
 定期処理（Qiita 同期、ヘルスチェック、バックアップ）は

@@ -1,8 +1,8 @@
 # アーキテクチャ
 
-- バージョン: v0.2.0
+- バージョン: v0.3.0
 - 最終更新: 2026-12-15
-- 状態: 提案（ADR-0001 / 0002 / 0003 参照。Q-01 Kubernetes、Q-04 OIDC 確定済み）
+- 状態: 提案（ADR-0001〜0005 参照。Q-01 Kubernetes、Q-04 OIDC（第一 IdP は Discord）、CI は GitHub Actions、イメージは GHCR で確定済み）
 - 関連: [requirements.md](requirements.md) / [api.md](api.md) /
   [data-model.md](data-model.md) / [flows.md](flows.md)
 
@@ -17,14 +17,14 @@
 | UI | Tailwind CSS + 最小限の自作コンポーネント | シンプルなデザインを素早く一貫させる。重い UI ライブラリは入れない |
 | DB | PostgreSQL（クラスタ内 StatefulSet + PVC、または外部マネージド DB） | 本番・開発で同一エンジン。接続先は `DATABASE_URL`（Secret）で差し替え可能。将来の拡張（履歴・稼働率集計）にも耐える |
 | ORM | Prisma | スキーマが data-model.md と対応付けやすく、マイグレーション管理が明確 |
-| 認証 | Auth.js + 汎用 OIDC プロバイダ（Authorization Code + PKCE、Discovery、許可リスト方式） | パスワードを自前保管しない。IdP を差し替え可能（Q-04 確定、ADR-0003） |
+| 認証 | Auth.js + Discord（第一 IdP）+ 汎用 OIDC プロバイダ（Authorization Code + PKCE、Discovery、許可リスト方式） | パスワードを自前保管しない。Discord に限定せず IdP を併設・差し替え可能（Q-04 確定、ADR-0003 / 0005） |
 | 画像保存 | S3 互換オブジェクトストレージ（本番の第一候補）/ PVC（PersistentVolumeClaim、代替）/ ローカルボリューム（開発） | Pod の再作成で消えない保存先を必須とする。保存先は抽象化して差し替え可能（Q-01 確定） |
 | 画像処理 | sharp（リサイズ / WebP 変換） | アイコン・カバー画像の派生生成 |
 | Markdown | remark / rehype 系 + サニタイズ（rehype-sanitize） | お知らせ・自己紹介本文。生 HTML は原則無効 |
 | バリデーション | zod | API 入力・フォーム・環境変数を同じスキーマで検証し、型と整合させる |
 | 定期実行 | Kubernetes CronJob から内部 API を叩く（開発時は手動 / 外部 cron でも可） | Qiita 同期（1 時間ごと）、ヘルスチェック（5 分ごと）。アプリ内タイマーに依存しない |
 | テスト | Vitest（単体）+ Playwright（主要フロー E2E） | 公開・投稿・ログインの壊れを防ぐ |
-| CI | GitHub Actions（lint / 型 / テスト / ビルド / Docker イメージ build・push） | `dev` への push・PR で実行。イメージは GHCR 等へ commit SHA タグで push |
+| CI / ビルド | **GitHub Actions**（lint / 型 / テスト / ビルド / Docker イメージ build・push） | PR と `dev` への push で実行。イメージは **GHCR**（`ghcr.io/alsace-system/reeldev.jp`）へ commit SHA タグで push（PR では push しない。ADR-0004） |
 
 バージョンは実装開始時点の安定版を `package.json` と lockfile で固定し、
 むやみに上げない。上げるときは CHANGELOG に理由を残す。
@@ -46,7 +46,7 @@
 flowchart LR
   Visitor[訪問者] -->|HTTPS| App[Next.js アプリ<br/>公開ページ / 管理画面 / API]
   Admin[管理者] -->|HTTPS| App
-  App -->|OIDC: Authorization Code + PKCE| IdP[OIDC IdP<br/>未指定・汎用設計]
+  App -->|OIDC: Authorization Code + PKCE| IdP[Discord（第一 IdP）<br/>+ 汎用 OIDC 併設可]
   App --> DB[(PostgreSQL)]
   App --> Storage[(画像ストレージ<br/>S3互換 or ボリューム)]
   Scheduler[Kubernetes CronJob] -->|内部API + シークレット| App
@@ -66,6 +66,7 @@ flowchart LR
 ```
 .
 ├── docs/                  # 本ドキュメント一式
+├── .github/workflows/     # GitHub Actions（ci.yml: check / image.yml: GHCR push）
 ├── Dockerfile             # マルチステージ、non-root 実行
 ├── deploy/
 │   └── helm/reeldev/      # Helm チャート（Deployment/Service/Ingress/
@@ -118,9 +119,10 @@ flowchart LR
 | --- | --- |
 | `DATABASE_URL` | PostgreSQL 接続 |
 | `AUTH_SECRET` | セッション署名 |
-| `OIDC_ISSUER` | OIDC issuer URL（Discovery の起点。例: `https://idp.example.com/realms/...`） |
-| `OIDC_CLIENT_ID` / `OIDC_CLIENT_SECRET` | OIDC クライアント資格情報（Secret 管理） |
-| `ADMIN_OIDC_SUBJECTS` | 管理を許可する `sub`（カンマ区切り。issuer と組み合わせて照合） |
+| `DISCORD_CLIENT_ID` / `DISCORD_CLIENT_SECRET` | Discord アプリの資格情報（第一 IdP。issuer は `https://discord.com` 固定、secret は Secret 管理） |
+| `OIDC_ISSUER` | 追加する汎用 OIDC の issuer URL（任意。Discovery の起点。例: `https://idp.example.com/realms/...`） |
+| `OIDC_CLIENT_ID` / `OIDC_CLIENT_SECRET` | 汎用 OIDC クライアント資格情報（任意、Secret 管理）。`OIDC_ISSUER` とセットで有効化 |
+| `ADMIN_OIDC_SUBJECTS` | 管理を許可する主体（`iss|sub` をカンマ区切り。例: `https://discord.com|<Discord ユーザーID>`。複数 IdP 分を列挙できる） |
 | `ADMIN_OIDC_EMAILS` | 管理を許可する検証済みメールアドレス（任意、カンマ区切り） |
 | `QIITA_ACCESS_TOKEN` | Qiita API トークン（任意。無ければ未認証 60 回/時） |
 | `STORAGE_*` | 画像ストレージ接続（エンドポイント、バケット、キー等） |
@@ -129,7 +131,7 @@ flowchart LR
 
 `.env.example` に名前と説明だけを置き、実値は各環境で設定する。
 Kubernetes では非秘密の設定を ConfigMap、秘密情報（`DATABASE_URL`、
-`AUTH_SECRET`、`OIDC_CLIENT_SECRET`、`QIITA_ACCESS_TOKEN`、
+`AUTH_SECRET`、`DISCORD_CLIENT_SECRET`、`OIDC_CLIENT_SECRET`、`QIITA_ACCESS_TOKEN`、
 `CRON_SECRET`、ストレージキー等）を Secret で注入する。
 Secret の実値はリポジトリに入れず、External Secrets / Sealed Secrets
 等の仕組みを使う場合も、平文が Git に残らない方式に限る。
@@ -147,10 +149,15 @@ Qiita ユーザー ID の初期値は `riel-hosiduki`（Q-03 確定）で、
 
 - `Dockerfile` はマルチステージ（依存取得 / ビルド / 実行）で、
   実行イメージは最小構成・**non-root ユーザー**で起動する。
-- イメージタグは commit SHA（不変タグ）を正とし、`latest` のみに
-  依存しない。CI（GitHub Actions）で build し、GHCR 等の
-  コンテナレジストリへ push する。レジストリが private の場合は
-  `imagePullSecret` を使う。
+- イメージは **GHCR** の `ghcr.io/alsace-system/reeldev.jp` とする
+  （ADR-0004）。タグは commit SHA（`sha-<full SHA>`、不変）を正とし、
+  補助としてブランチタグ（`dev`）を付ける。`latest` のみに依存しない。
+- build / push は **GitHub Actions** が行う。push 認証は
+  `GITHUB_TOKEN`（ジョブに `packages: write` を明示）を使い、
+  push 用 PAT は作らない。
+- GHCR パッケージが private の間は、Kubernetes 側に
+  `imagePullSecret`（`read:packages` の classic PAT）が必要。
+  public 化するかは Q-11 で基盤構築時に決める。
 - アプリは設定を環境変数からのみ読み、イメージ内に環境固有値や
   秘密情報を焼き込まない（同一イメージを全環境で使う）。
 
@@ -161,8 +168,8 @@ Qiita ユーザー ID の初期値は `riel-hosiduki`（Q-03 確定）で、
 | Deployment | アプリ Pod。`replicas` は当面 1〜2。`resources.requests/limits` を設定。rolling update で無停止更新 |
 | Service | ClusterIP。Ingress から参照 |
 | Ingress | `reeldev.jp` の HTTPS 終端。TLS 証明書は cert-manager 等で自動更新（方式はクラスタ事情に合わせ基盤構築時に確定） |
-| ConfigMap | 非秘密の設定（`SITE_URL`、OIDC issuer / client ID 等） |
-| Secret | 秘密情報（DB 接続、OIDC client secret、Qiita トークン、cron シークレット等）。実値は Git に入れない |
+| ConfigMap | 非秘密の設定（`SITE_URL`、Discord / OIDC client ID、OIDC issuer 等） |
+| Secret | 秘密情報（DB 接続、Discord / OIDC client secret、Qiita トークン、cron シークレット、GHCR pull 用資格情報等）。実値は Git に入れない |
 | CronJob | Qiita 同期（1 時間ごと）、ヘルスチェック（5 分ごと）、バックアップ。内部 API を `CRON_SECRET` 付きで叩くか、専用ジョブとして実行する |
 | Job（migration） | デプロイ時の DB マイグレーション。アプリ起動と競合しないよう、Helm hook / init ではなく明示的な Job として順序を制御する |
 | PVC / 外部ストレージ | 画像保存。S3 互換オブジェクトストレージを第一候補とし、PVC を使う場合は ReadWriteMany 可否とバックアップ方式を確認する |
@@ -193,16 +200,43 @@ Qiita ユーザー ID の初期値は `riel-hosiduki`（Q-03 確定）で、
 - Kubernetes マニフェスト / Helm values（秘密情報を除く）は Git 管理し、
   クラスタ再構築時に再現できる状態を保つ。
 
-### 5.5 CI / CD フロー
+### 5.5 CI / CD フロー（GitHub Actions + GHCR）
 
-1. `dev` ブランチで開発し、CI（lint / 型 / テスト / ビルド）を通す。
-2. CI で Docker イメージを build し、commit SHA タグでレジストリへ push する。
-3. デプロイは Helm upgrade（イメージタグ差し替え）で行う。
+ビルドは **GitHub Actions**、イメージ保管は **GHCR** とする（ADR-0004）。
+
+ワークフロー構成（実装時の案）:
+
+| ワークフロー | トリガー | 内容 |
+| --- | --- | --- |
+| `.github/workflows/ci.yml` | PR、`dev` への push | lint / 型チェック / テスト / アプリビルド（check ジョブ） |
+| `.github/workflows/image.yml` | `dev` への push、バージョンタグ（`v*`）、手動実行 | check 通過後に Docker イメージを build し GHCR へ push |
+
+- PR ではイメージを push しない（build の成否確認まで。fork PR に
+  `packages: write` を渡さないため）。
+- image ジョブの権限は最小化する: `contents: read` +
+  `packages: write`。ログインは `docker/login-action`
+  （registry `ghcr.io`、username `github.actor`、password
+  `secrets.GITHUB_TOKEN`）、build / push は
+  `docker/build-push-action`、タグ生成は `docker/metadata-action`
+  を第一候補とし、Action はコミット SHA でピン留めする。
+- タグ: `sha-<full commit SHA>`（デプロイ・rollback の正）、
+  ブランチ名（`dev`）、タグ push 時はバージョンタグ。
+  レイヤーキャッシュは Actions キャッシュ（`type=gha`）を使う。
+- 同一ブランチの古い実行は `concurrency` でキャンセルしてよい
+  （イメージ push 済みの SHA タグは不変なので影響しない）。
+
+デプロイ手順:
+
+1. `dev` ブランチで開発し、GitHub Actions の check を通す。
+2. `dev` への push でイメージが GHCR に `sha-<SHA>` タグで push される。
+3. デプロイは Helm upgrade（`image.tag=sha-<SHA>` 差し替え）で行う。
    GitOps（Argo CD / Flux 等）を導入するかは基盤構築時に決める。
+   Actions から直接クラスタへデプロイする場合は、クラスタ資格情報を
+   Actions Secret に置く範囲と権限を最小化し、別途 ADR に記録する。
 4. DB マイグレーション Job を実行してから（または後方互換を保って）
    新 Pod へ切り替える。カラム削除等の破壊的変更は 2 段階で行う。
-5. デプロイ後にトップ・お知らせ・ステータス・管理ログイン（OIDC）を
-   確認する。問題があれば直前のイメージタグへ rollback する
+5. デプロイ後にトップ・お知らせ・ステータス・管理ログイン（Discord）を
+   確認する。問題があれば直前の `sha-` タグへ rollback する
    （DB は前方互換を前提とする）。
 
 ブランチ戦略の詳細（公開用ブランチ / タグの扱い）は実装開始時に

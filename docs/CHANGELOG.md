@@ -10,6 +10,30 @@
 - 種別: 追加 / 変更 / 削除 / 決定（ADR）/ 修正（誤字等）
 - 理由や関連する未決事項 ID（Q-xx）、要件 ID（FR-xxx）を添える。
 
+## v0.3.0 — 2026-12-15
+
+- 決定: 追加指示「イメージは GHCR、ビルドは Actions、OIDC に Discord を
+  使うがこれに限定しない」をドキュメント一式へ反映。
+  - イメージは **GHCR**（`ghcr.io/alsace-system/reeldev.jp`）、
+    ビルド / push は **GitHub Actions**（PR では push しない、
+    `GITHUB_TOKEN` + `packages: write`、`sha-<commit SHA>` タグを正）。
+    ワークフロー構成（ci.yml / image.yml）とデプロイ手順を
+    architecture.md 5.1 / 5.5 節、flows.md 9 節に明記。ADR-0004 を追加。
+    GHCR パッケージの可視性 / pull 認証は Q-11 として追加。
+  - OIDC の第一 IdP は **Discord**（issuer `https://discord.com`。
+    Discovery / userinfo / JWKS / RS256 / PKCE S256 を公式に確認）。
+    ただし限定せず、汎用 OIDC を環境変数
+    （`OIDC_ISSUER` / `OIDC_CLIENT_ID` / `OIDC_CLIENT_SECRET`）で
+    併設・差し替え可能にした。許可リストは `iss|sub` 形式で
+    複数 IdP 対応。ID トークンが得られない場合の Discord OAuth2
+    フォールバックも flows.md / ADR-0005 に明記。ADR-0005 を追加。
+  - requirements.md（Q-04 / Q-11、非機能、開発フェーズ）/
+    architecture.md（スタック、構成図、環境変数）/ api.md（認証）/
+    data-model.md（`users` の Discord での値）/ flows.md
+    （ログイン・デプロイ・障害時）を更新。
+- 変更: ドキュメント全体のバージョンを v0.3.0 へ更新
+  （ADR-0002 / 0003 は履歴として書き換えず、具体化は ADR-0004 / 0005）。
+
 ## v0.2.0 — 2026-12-15
 
 - 決定: 未決事項 Q-01 / Q-03 / Q-04 を確定し、ドキュメント一式へ反映。

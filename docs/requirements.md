@@ -1,8 +1,9 @@
 # reeldev.jp 要件定義
 
-- バージョン: v0.2.0
+- バージョン: v0.3.0
 - 最終更新: 2026-12-15
 - 状態: ドラフト（Q-01 Kubernetes / Q-03 Qiita ID / Q-04 OIDC は確定済み。
+  CI・ビルドは GitHub Actions、イメージは GHCR、OIDC 第一 IdP は Discord。
   残りの「未決事項 Q-xx」は仮決定で実装開始可能）
 - 関連: [architecture.md](architecture.md) / [api.md](api.md) /
   [data-model.md](data-model.md) / [flows.md](flows.md) /
@@ -169,10 +170,14 @@ Authorization Code Flow + PKCE を使い、Discovery
 第一の照合キーは `iss` + `sub`、補助として検証済みメールアドレス
 （`email` + `email_verified`）を使えるようにする（詳細は
 [decisions/0003-oidc-authentication.md](decisions/0003-oidc-authentication.md)）。
-利用する IdP（自前 Keycloak / Authentik、Google、GitHub 連携の
-OIDC プロバイダ等）は未指定のため、特定 IdP に依存しない汎用 OIDC
-として設計し、IdP 固有設定は環境変数（issuer / client ID / secret）
-で差し替え可能にする。
+第一 IdP は **Discord**（issuer `https://discord.com`）とする。ただし
+Discord に限定せず、汎用 OIDC プロバイダ（自前 Keycloak / Authentik、
+Google 等）を設定追加だけで併設・差し替えできる設計にする
+（ADR-0005）。プロバイダごとに許可リストを `iss|sub` 形式で照合し、
+同一人物でも IdP が違えば別ユーザーとして扱う（検証済みメールでの
+自動アカウント統合はしない）。Discord アプリの登録、リダイレクト URI
+（`/api/auth/callback/discord`）、許可リストへ入れる自分の Discord
+ユーザー ID（`sub`）の取得は基盤構築時に行う。
 
 ### 3.6 メディア（画像）
 
@@ -209,14 +214,14 @@ OIDC プロバイダ等）は未指定のため、特定 IdP に依存しない�
 | 互換性 | モダンブラウザ最新 2 バージョン（Chrome / Safari / Firefox / Edge）。IE 非対応 |
 | SEO | title / description / OGP / Twitter Card、sitemap.xml、robots.txt、canonical URL |
 | 日時 | DB は UTC 保存、表示は Asia/Tokyo（JST）。表示形式は `YYYY/MM/DD HH:mm` を基本とする |
-| 保守性 | TypeScript strict、lint / format / 型チェック / テストを CI で実行。ドキュメントと実装の同期ルールは docs/README.md に従う |
+| 保守性 | TypeScript strict、lint / format / 型チェック / テスト / イメージビルドを **GitHub Actions** で実行し、イメージは **GHCR**（`ghcr.io/alsace-system/reeldev.jp`）へ commit SHA タグで push する（ADR-0004）。ドキュメントと実装の同期ルールは docs/README.md に従う |
 
 ## 6. 開発フェーズ（案）
 
 | フェーズ | 内容 | 完了条件 |
 | --- | --- | --- |
-| 0. 要件定義 | 本ドキュメント一式 | Q-01（Kubernetes）/ Q-03（Qiita: `riel-hosiduki`）/ Q-04（OIDC）確定済み（v0.2.0）。Q-02 は初期データ登録時に確定 |
-| 1. 基盤 | スタック雛形、Dockerfile、Kubernetes（Helm）マニフェスト、DB、OIDC 認証、CI（イメージ build / push）、クラスタへの空デプロイ | `/` と `/admin`（OIDC ログイン）が本番 URL（Ingress 経由）で動く |
+| 0. 要件定義 | 本ドキュメント一式 | Q-01（Kubernetes）/ Q-03（Qiita: `riel-hosiduki`）/ Q-04（OIDC、第一 IdP は Discord）確定済み。CI は GitHub Actions、イメージは GHCR（v0.3.0）。Q-02 は初期データ登録時に確定 |
+| 1. 基盤 | スタック雛形、Dockerfile、Kubernetes（Helm）マニフェスト、DB、OIDC 認証（Discord + 汎用 OIDC）、GitHub Actions（check / イメージ build・GHCR push）、クラスタへの空デプロイ | `/` と `/admin`（Discord でログイン）が本番 URL（Ingress 経由）で動く。GHCR に SHA タグのイメージが push される |
 | 2. 公開ページ | トップ、お知らせ、自己紹介、SNS 表示 | 管理画面なしでも seed データで全公開ページが表示できる |
 | 3. 管理画面 | CRUD、画像アップロード、プレビュー、監査ログ | 本人がコードなしでお知らせ投稿〜公開できる |
 | 4. 外部連携 | Qiita 同期、サービスステータス（手動 + 自動チェック） | 同期・状態変化が自動で反映される |
@@ -226,20 +231,21 @@ OIDC プロバイダ等）は未指定のため、特定 IdP に依存しない�
 
 「仮決定」は回答が無くても実装を止めないためのデフォルト。
 決まったら本表と関連ドキュメント、CHANGELOG を更新する。
-Q-01 / Q-03 / Q-04 は 2026-12-15 に確定し、v0.2.0 で各ドキュメントへ反映済み。
+Q-01 / Q-03 / Q-04 は 2026-12-15 に確定し、v0.2.0 で各ドキュメントへ反映済み。同日に CI（GitHub Actions）/ イメージ（GHCR）/ OIDC 第一 IdP（Discord、限定しない）も確定し、v0.3.0 で反映した。
 
 | ID | 質問 | 仮決定（デフォルト） | 影響範囲 |
 | --- | --- | --- | --- |
 | Q-01 | ホスティング先は？ | **決定済み（2026-12-15）: Kubernetes**。アプリを Docker コンテナ化し、Helm / マニフェストでデプロイする（ADR-0002）。クラスタの所在・Ingress 実装・証明書方式等の詳細は基盤構築時に確定 | architecture、バックアップ、費用 |
 | Q-02 | 表示するサービスステータスの対象は？（自作サービス名・URL 一覧） | 管理画面から後で登録。初期データは空 | 初期データ、ヘルスチェック設定 |
 | Q-03 | Qiita ユーザー ID と、アクセストークン発行の可否は？ | **決定済み（2026-12-15）: ID は `riel-hosiduki`**（seed 初期値、管理画面で変更可）。トークンは任意・環境変数（Secret）管理で、無し（60 回/時）でも動く設計 | Qiita 同期の安定性 |
-| Q-04 | 管理画面のログイン方式は？ | **決定済み（2026-12-15）: OIDC**（Authorization Code + PKCE、Discovery、許可リストは `sub` / 検証済みメール等）。IdP の具体名は未指定のため汎用 OIDC 設計とし、issuer 等は環境変数で設定（ADR-0003） | 認証実装、運用 |
+| Q-04 | 管理画面のログイン方式は？ | **決定済み（2026-12-15）: OIDC**（Authorization Code + PKCE、Discovery、許可リストは `iss|sub` / 検証済みメール）。第一 IdP は **Discord**（issuer `https://discord.com`）だが限定せず、汎用 OIDC を併設・差し替え可能にする（ADR-0003 / 0005）。Discord アプリ登録と自分の `sub` 取得は基盤構築時 | 認証実装、運用 |
 | Q-05 | 外部監視サービス（UptimeRobot 等）の併用は？ | 併用しない。サイト内チェックのみ | ステータスの信頼性 |
 | Q-06 | ブランドカラー、ロゴ、アイコン画像、自己紹介文、SNS 一覧の素材は？ | 仮デザイン + プレースホルダで実装し、後から差し替え | デザイン、初期データ |
 | Q-07 | お知らせのカテゴリ / タグの初期案は？ | タグ自由入力のみ（カテゴリなし） | データモデル |
 | Q-08 | お問い合わせ手段は？（フォーム / メールアドレス掲載 / SNS のみ） | SNS リンクのみ（フォームなし） | スコープ、スパム対策 |
 | Q-09 | アクセス解析は入れる？（GA4 / Plausible / なし） | なし。入れる場合はプライバシー表記も追加 | 非機能、法務表記 |
 | Q-10 | 予約公開・編集履歴・稼働率表示など Should/Could の優先順位は？ | フェーズ 5 以降で順次 | スケジュール |
+| Q-11 | GHCR パッケージの可視性は？（public なら pull 認証不要、private なら Kubernetes に `imagePullSecret` が必要） | private のまま `imagePullSecret`（`read:packages` の classic PAT）を使う。public 化は基盤構築時に判断 | デプロイ、Secret 管理 |
 
 ## 8. 前提・制約
 

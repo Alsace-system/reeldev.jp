@@ -1,6 +1,6 @@
 # API 構造
 
-- バージョン: v0.2.0
+- バージョン: v0.3.0
 - 最終更新: 2026-12-15
 - 状態: ドラフト（実装時は本書を契約とし、変更は CHANGELOG に残す）
 - 関連: [requirements.md](requirements.md) / [data-model.md](data-model.md) /
@@ -76,11 +76,15 @@
 
 - 管理 API はセッション Cookie（httpOnly / Secure / SameSite=Lax）必須。
 - 管理者ログインは OIDC（Authorization Code + PKCE、Discovery。
-  Q-04 確定、ADR-0003）。認証エンドポイントは Auth.js の
+  Q-04 確定、ADR-0003 / 0005）。第一 IdP は Discord
+  （issuer `https://discord.com`、コールバックは
+  `/api/auth/callback/discord`）とし、汎用 OIDC プロバイダも
+  設定追加で併設できる（コールバック `/api/auth/callback/oidc`）。
+  認証エンドポイントは Auth.js の
   `/api/auth/*`（サインイン開始、コールバック、サインアウト、
   セッション取得）を用い、本書の `/api/v1` 契約には含めない。
   IdP から受け取る ID トークンは署名・`iss`・`aud`・`exp`・`nonce`
-  を検証し、許可リスト（`iss` + `sub`、または検証済みメール）に
+  を検証し、許可リスト（`iss|sub`、または検証済みメール）に
   無いユーザーは 403 とする。アクセストークン / ID トークンを
   クライアントへ露出させず、セッションはサーバー側で管理する
   （有効期限の目安は flows.md 参照）。

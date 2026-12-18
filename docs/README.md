@@ -1,8 +1,8 @@
 # ドキュメント索引
 
-- バージョン: v0.2.0
+- バージョン: v0.3.0
 - 最終更新: 2026-12-15
-- 状態: 要件定義ドラフト（Q-01 / Q-03 / Q-04 確定済み。その他の未決事項あり）
+- 状態: 要件定義ドラフト（Q-01 / Q-03 / Q-04 確定済み。CI は GitHub Actions、イメージは GHCR、OIDC 第一 IdP は Discord。その他の未決事項あり）
 
 ## 一覧と役割
 
@@ -17,6 +17,8 @@
 | [decisions/0001-stack-and-architecture.md](decisions/0001-stack-and-architecture.md) | スタック選定の意思決定記録（ADR） | 実装者 |
 | [decisions/0002-kubernetes-hosting.md](decisions/0002-kubernetes-hosting.md) | ホスティングを Kubernetes とする決定（Q-01） | 実装者・運用者 |
 | [decisions/0003-oidc-authentication.md](decisions/0003-oidc-authentication.md) | ログイン方式を OIDC とする決定（Q-04） | 実装者・運用者 |
+| [decisions/0004-github-actions-ghcr.md](decisions/0004-github-actions-ghcr.md) | ビルドは GitHub Actions、イメージは GHCR とする決定 | 実装者・運用者 |
+| [decisions/0005-discord-oidc-first-provider.md](decisions/0005-discord-oidc-first-provider.md) | OIDC の第一 IdP を Discord とし、汎用 OIDC を併設可能にする決定（Q-04 補足） | 実装者・運用者 |
 
 ## 整合性を保つためのルール
 

@@ -1,6 +1,6 @@
 # データモデル
 
-- バージョン: v0.2.0
+- バージョン: v0.3.0
 - 最終更新: 2026-12-15
 - 状態: ドラフト（実装時は Prisma スキーマと本書を常に一致させる）
 - 関連: [requirements.md](requirements.md) / [api.md](api.md) /
@@ -49,9 +49,13 @@ erDiagram
 | last_login_at | timestamptz | nullable |
 | created_at / updated_at | timestamptz | |
 
-認証情報（パスワード）は持たない（OIDC 前提、Q-04 確定、ADR-0003）。
-同一人物でも IdP（issuer）が変われば `sub` は別物として扱う。
-許可リストは環境変数（`ADMIN_OIDC_SUBJECTS` / `ADMIN_OIDC_EMAILS`）を
+認証情報（パスワード）は持たない（OIDC 前提、Q-04 確定、ADR-0003 / 0005）。
+第一 IdP は Discord で、その場合 `oidc_issuer = https://discord.com`、
+`oidc_subject` は Discord のユーザー ID（ID トークンの `sub`）。
+同一人物でも IdP（issuer）が変われば `sub` は別物として扱い、
+検証済みメールによる自動アカウント統合はしない。
+許可リストは環境変数（`ADMIN_OIDC_SUBJECTS` は `iss|sub` の
+カンマ区切り、`ADMIN_OIDC_EMAILS` は補助）を
 正とし、許可されたユーザーの初回ログイン時に本テーブルへ upsert する。
 セッションは Auth.js の方式に従う。
 

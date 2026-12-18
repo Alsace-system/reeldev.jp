@@ -19,12 +19,14 @@
 | [docs/data-model.md](docs/data-model.md) | データモデル（テーブル・制約・整合性ルール） |
 | [docs/flows.md](docs/flows.md) | 主要フロー（公開・投稿・同期・監視・ログイン等） |
 | [docs/CHANGELOG.md](docs/CHANGELOG.md) | ドキュメントの編集履歴 |
-| [docs/decisions/](docs/decisions/0001-stack-and-architecture.md) | 意思決定記録（ADR。0002: Kubernetes、0003: OIDC） |
+| [docs/decisions/](docs/decisions/0001-stack-and-architecture.md) | 意思決定記録（ADR。0002: Kubernetes、0003: OIDC、0004: GitHub Actions + GHCR、0005: Discord 第一 IdP） |
 
 ## ステータス
 
-- 現在: 要件定義フェーズ（v0.2.0、2026-12-15）。ホスティング（Kubernetes）、
-  Qiita ユーザー ID（`riel-hosiduki`）、ログイン方式（OIDC）を確定済み
+- 現在: 要件定義フェーズ（v0.3.0、2026-12-15）。ホスティング（Kubernetes）、
+  Qiita ユーザー ID（`riel-hosiduki`）、ログイン方式（OIDC、第一 IdP は
+  Discord・汎用 OIDC 併設可）、CI / ビルド（GitHub Actions）、
+  コンテナイメージ（GHCR: `ghcr.io/alsace-system/reeldev.jp`）を確定済み
 - 実装コードは未着手。要件定義の確認後に基盤構築へ進む。
 
 ## ドキュメント更新ルール（要約）
