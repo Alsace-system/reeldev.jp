@@ -1,0 +1,59 @@
+{{- if .Values.cron.qiitaSync.enabled }}
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ include "reeldev.name" . }}-qiita-sync
+  labels: {{- include "reeldev.labels" . | nindent 4 }}
+spec:
+  schedule: {{ .Values.cron.qiitaSync.schedule | quote }}
+  concurrencyPolicy: Forbid
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          restartPolicy: Never
+          containers:
+            - name: curl
+              image: curlimages/curl:8.11.1
+              env:
+                - name: CRON_SECRET
+                  valueFrom:
+                    secretKeyRef: {name: {{ .Values.existingSecret }}, key: CRON_SECRET}
+              args:
+                - -fsS
+                - -X
+                - POST
+                - -H
+                - "Authorization: Bearer $(CRON_SECRET)"
+                - http://{{ include "reeldev.name" . }}/api/v1/internal/cron/qiita-sync
+{{- end }}
+{{- if .Values.cron.healthChecks.enabled }}
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ include "reeldev.name" . }}-health-checks
+  labels: {{- include "reeldev.labels" . | nindent 4 }}
+spec:
+  schedule: {{ .Values.cron.healthChecks.schedule | quote }}
+  concurrencyPolicy: Forbid
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          restartPolicy: Never
+          containers:
+            - name: curl
+              image: curlimages/curl:8.11.1
+              env:
+                - name: CRON_SECRET
+                  valueFrom:
+                    secretKeyRef: {name: {{ .Values.existingSecret }}, key: CRON_SECRET}
+              args:
+                - -fsS
+                - -X
+                - POST
+                - -H
+                - "Authorization: Bearer $(CRON_SECRET)"
+                - http://{{ include "reeldev.name" . }}/api/v1/internal/cron/health-checks
+{{- end }}
